@@ -178,8 +178,18 @@ public sealed class FileAnalysis : ObservableObject
                 _ => 0
             };
             int add = (int)Math.Round(baseAdd * Math.Clamp(Ai.Confidence, 0, 100) / 100.0);
-            score += add;
-            factors.Add($"{(add >= 0 ? "+" : "")}{add}  AI verdict: {Ai.Verdict} ({Ai.Confidence}% confidence)");
+            // The AI reads metadata the file's author controls (name, version info, command line), so it can be
+            // talked into "legitimate" by prompt injection. It may raise risk for any file, but lower it only for
+            // files whose Authenticode signature is valid.
+            if (add < 0 && !IsTrustedSigned)
+            {
+                factors.Add($"      AI verdict: {Ai.Verdict} ({Ai.Confidence}% confidence) – not used to lower risk of an unsigned file");
+            }
+            else
+            {
+                score += add;
+                factors.Add($"{(add >= 0 ? "+" : "")}{add}  AI verdict: {Ai.Verdict} ({Ai.Confidence}% confidence)");
+            }
         }
 
         int oldScore = RiskScore;

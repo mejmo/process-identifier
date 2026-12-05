@@ -456,32 +456,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string BuildAiContext(FileAnalysis fa, AppSettings settings)
     {
+        // Everything below except hashes/numbers is attacker-controllable: cap lengths and strip control
+        // characters so a crafted version resource or command line can't smuggle long instructions to the model.
+        static string? U(string? s, int max = 200)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            var clean = new string(s.Where(c => !char.IsControl(c)).ToArray());
+            return clean.Length > max ? clean[..max] + "…[truncated]" : clean;
+        }
+
         var procs = Processes.Where(p => p.File == fa).Take(5).ToList();
         var endpoints = procs.SelectMany(p => p.RecentRemotes).Distinct().Take(20)
-            .Select(ep => new { ip = ep.Ip.ToString(), port = ep.Port, hostname = _dns.Get(ep.Ip) ?? "" })
+            .Select(ep => new { ip = ep.Ip.ToString(), port = ep.Port, hostname = U(_dns.Get(ep.Ip) ?? "", 120) })
             .ToList();
 
         var ctx = new
         {
-            file_name = fa.FileName,
-            path = fa.FilePath,
+            file_name = U(fa.FileName, 120),
+            path = U(fa.FilePath, 300),
             sha256 = fa.Sha256,
             size_bytes = fa.Size,
             last_modified_utc = fa.LastWriteUtc,
-            version_info = new { company = fa.Company, product = fa.Product, description = fa.Description, version = fa.FileVersion, original_filename = fa.OriginalFilename },
-            signature = new { status = fa.SignatureStatus.ToString(), signer = fa.Signer, via_catalog = fa.CatalogSigned, detail = fa.SignatureDetail },
+            version_info = new { company = U(fa.Company), product = U(fa.Product), description = U(fa.Description), version = U(fa.FileVersion, 60), original_filename = U(fa.OriginalFilename, 120) },
+            signature = new { status = fa.SignatureStatus.ToString(), signer = U(fa.Signer), via_catalog = fa.CatalogSigned, detail = U(fa.SignatureDetail) },
             local_heuristic_findings = fa.LocalFlags.Select(f => f.Text).ToList(),
             virustotal = fa.Vt == null ? null : new
             {
                 found = fa.Vt.Found, malicious = fa.Vt.Malicious, suspicious = fa.Vt.Suspicious,
-                total_engines = fa.Vt.TotalEngines, threat_label = fa.Vt.ThreatLabel, known_as = fa.Vt.MeaningfulName
+                total_engines = fa.Vt.TotalEngines, threat_label = U(fa.Vt.ThreatLabel, 120), known_as = U(fa.Vt.MeaningfulName, 120)
             },
             running_instances = procs.Select(p => new
             {
                 pid = p.Pid,
-                parent_process = p.ParentName,
+                parent_process = U(p.ParentName, 120),
                 started = p.StartTime,
-                command_line = settings.IncludeCommandLine ? p.CommandLine : null,
+                command_line = settings.IncludeCommandLine ? U(p.CommandLine, 500) : null,
                 listening_ports = p.ListenCount
             }).ToList(),
             remote_endpoints = endpoints

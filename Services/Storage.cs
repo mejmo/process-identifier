@@ -1,4 +1,6 @@
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 
@@ -42,7 +44,69 @@ public static class AppPaths
         catch { /* best effort */ }
     }
     public static string Settings => Path.Combine(Dir, "settings.json");
+}
+
+/// <summary>
+/// Admin-only storage for data the elevated app trusts (VirusTotal / AI verdicts).
+/// It must not live in %APPDATA%: any non-elevated program running as the user could write a fake
+/// "clean" verdict for its own hash there. The folder is owned by Administrators, does not inherit
+/// permissions and grants access to Administrators and SYSTEM only.
+/// </summary>
+public static class SecureStore
+{
+    public static readonly string Dir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WindowsProcessIdentifier");
     public static string Cache => Path.Combine(Dir, "analysis-cache.json");
+
+    private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier LocalSystem = new(WellKnownSidType.LocalSystemSid, null);
+
+    public static bool IsElevated
+    {
+        get
+        {
+            using var id = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+    }
+
+    /// <summary>Creates/locks the folder. False when not elevated or locking failed: the caller must not persist.</summary>
+    public static bool Ensure()
+    {
+        if (!IsElevated) return false;
+        try
+        {
+            var dir = Directory.CreateDirectory(Dir);
+            var sec = new DirectorySecurity();
+            sec.SetOwner(Admins);
+            sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (var sid in new[] { Admins, LocalSystem })
+                sec.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            dir.SetAccessControl(sec);
+
+            // A file planted before the folder was locked can keep its own ACL: drop anything we did not write.
+            foreach (var f in dir.GetFiles())
+                if (!IsTrustedOwner(f)) f.Delete();
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public static bool IsTrustedOwner(FileInfo f)
+    {
+        var owner = f.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        return owner != null && (owner.Equals(Admins) || owner.Equals(LocalSystem));
+    }
+
+    /// <summary>Make Administrators the owner (default owner can be the user, depending on policy).</summary>
+    public static void TakeOwnership(string file)
+    {
+        var fi = new FileInfo(file);
+        var sec = fi.GetAccessControl();
+        sec.SetOwner(Admins);
+        fi.SetAccessControl(sec);
+    }
 }
 
 /// <summary>Settings on disk; API keys are encrypted with Windows DPAPI (current user).</summary>
@@ -124,16 +188,23 @@ public sealed class AnalysisCache
     private Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private bool _dirty;
 
+    /// <summary>False when the admin-only store is unavailable (e.g. not elevated): results stay in memory only.</summary>
+    public bool Persistent { get; }
+
     public AnalysisCache()
     {
+        // Never read the old user-writable cache (%APPDATA%): it cannot be trusted by an elevated process.
+        Persistent = SecureStore.Ensure();
+        if (!Persistent) return;
         try
         {
-            if (File.Exists(AppPaths.Cache))
-                _entries = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(AppPaths.Cache))
+            var file = new FileInfo(SecureStore.Cache);
+            if (file.Exists && SecureStore.IsTrustedOwner(file))
+                _entries = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(file.FullName))
                            ?? new Dictionary<string, Entry>();
             _entries = new Dictionary<string, Entry>(_entries, StringComparer.OrdinalIgnoreCase);
         }
-        catch { }
+        catch { _entries = new(StringComparer.OrdinalIgnoreCase); }
     }
 
     public VtResult? GetVt(string sha) =>
@@ -155,11 +226,11 @@ public sealed class AnalysisCache
 
     public void Save()
     {
-        if (!_dirty) return;
+        if (!_dirty || !Persistent) return;
         try
         {
-            Directory.CreateDirectory(AppPaths.Dir);
-            File.WriteAllText(AppPaths.Cache, JsonSerializer.Serialize(_entries));
+            File.WriteAllText(SecureStore.Cache, JsonSerializer.Serialize(_entries));
+            SecureStore.TakeOwnership(SecureStore.Cache);
             _dirty = false;
         }
         catch { }

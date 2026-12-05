@@ -17,3 +17,4 @@ ProcessIdentifier-*.csv
 
 # logo drafts (generated concepts, not shipped)
 Assets/logo-options/
+dist/

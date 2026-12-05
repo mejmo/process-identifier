@@ -12,6 +12,10 @@
   <img src="https://img.shields.io/badge/reputation-VirusTotal-394EFF?logo=virustotal&logoColor=white" alt="VirusTotal">
   <img src="https://img.shields.io/badge/network-ETW%20live%20traffic-0E7490" alt="ETW">
   <img src="https://img.shields.io/badge/runs%20as-Administrator-B91C1C" alt="Administrator">
+  <br>
+  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/mejmo/process-identifier/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="../../actions/workflows/security.yml"><img src="https://github.com/mejmo/process-identifier/actions/workflows/security.yml/badge.svg" alt="Security"></a>
+  <img src="https://img.shields.io/badge/signed-Azure%20Artifact%20Signing-0078D4?logo=microsoftazure&logoColor=white" alt="Signed">
 </p>
 
 <p align="center">
@@ -32,7 +36,13 @@
 - **Network:** connections per process with remote IP, reverse-DNS hostname, state, and live **kB/s** per connection (ETW kernel tracing).
 - **Actions:** kill the process, open its file location or properties, block or unblock it in Windows Firewall, export a JSON or CSV report.
 
-## Run
+## Install
+
+Download `WindowsProcessIdentifier-Setup-x.y.z.exe` from [Releases](../../releases). The installer is signed and
+installs per-machine into Program Files; .NET is bundled. Use the installer rather than running the exe from a
+user folder: the app runs as administrator, so its files must not be writable by normal programs.
+
+## Build from source
 
 ```powershell
 dotnet run -c Release
@@ -50,3 +60,10 @@ Open **Settings** to add an OpenAI and a VirusTotal API key. Keys are encrypted 
 
 VirusTotal receives only file hashes. OpenAI receives file metadata, signer, heuristic findings and remote endpoints.
 Command lines are sent only if you enable that in Settings.
+
+## Security
+
+Every push and pull request runs CodeQL, Semgrep, gitleaks and a NuGet vulnerability check; releases are signed with
+Azure Artifact Signing and carry a build-provenance attestation. See [SECURITY.md](SECURITY.md) to report a
+vulnerability, [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md) for the audit and [docs/SIGNING.md](docs/SIGNING.md)
+for the signing setup.

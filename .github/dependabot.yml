@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Weekly NuGet update PRs; minor and patch updates are grouped into one PR.
+  # Dependabot also updates packages.lock.json, and CI restores in locked mode.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # Keep the SHA-pinned GitHub Actions current as well.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

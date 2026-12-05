@@ -18,8 +18,20 @@ public static class FirewallService
     private static string ShortHash(string s) =>
         Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(s.ToLowerInvariant())))[..8];
 
+    /// <summary>
+    /// The path is embedded in a netsh command line. Windows file names can't contain quotes, but the check is
+    /// explicit so a crafted path (quotes, control characters, relative path) can never inject extra arguments.
+    /// </summary>
+    private static void ValidatePath(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath) || !Path.IsPathFullyQualified(exePath)
+            || exePath.IndexOfAny(new[] { '"', '\r', '\n', '\0' }) >= 0)
+            throw new ArgumentException("Refusing to create a firewall rule for an unexpected path: " + exePath);
+    }
+
     public static async Task<(bool ok, string output)> BlockAsync(string exePath)
     {
+        ValidatePath(exePath);
         var name = RuleName(exePath);
         var o = await NetshAsync($"advfirewall firewall add rule name=\"{name}\" dir=out action=block program=\"{exePath}\" enable=yes profile=any");
         var i = await NetshAsync($"advfirewall firewall add rule name=\"{name}\" dir=in action=block program=\"{exePath}\" enable=yes profile=any");
@@ -28,6 +40,7 @@ public static class FirewallService
 
     public static async Task<(bool ok, string output)> UnblockAsync(string exePath)
     {
+        ValidatePath(exePath);
         var r = await NetshAsync($"advfirewall firewall delete rule name=\"{RuleName(exePath)}\"");
         var legacy = await NetshAsync($"advfirewall firewall delete rule name=\"{LegacyRuleName(exePath)}\"");
         return (r.code == 0 || legacy.code == 0, r.code == 0 ? r.output.Trim() : legacy.output.Trim());
@@ -35,6 +48,7 @@ public static class FirewallService
 
     public static async Task<bool> IsBlockedAsync(string exePath)
     {
+        ValidatePath(exePath);
         var r = await NetshAsync($"advfirewall firewall show rule name=\"{RuleName(exePath)}\"");
         if (r.code == 0) return true;
         var legacy = await NetshAsync($"advfirewall firewall show rule name=\"{LegacyRuleName(exePath)}\"");

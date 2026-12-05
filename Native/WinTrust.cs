@@ -17,6 +17,14 @@ internal static class WinTrust
 
     private const uint WTD_UI_NONE = 2;
     private const uint WTD_REVOKE_NONE = 0;
+    private const uint WTD_REVOKE_WHOLECHAIN = 1;
+    private const uint WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT = 0x80;
+
+    // Revocation status could not be determined (no cached CRL/OCSP response and we never go online).
+    private const int CRYPT_E_NO_REVOCATION_CHECK = unchecked((int)0x80092012);
+    private const int CRYPT_E_REVOCATION_OFFLINE = unchecked((int)0x80092013);
+    private const int CERT_E_REVOCATION_FAILURE = unchecked((int)0x800B010E);
+    private const string RevocationUnknownNote = " (revocation status not available offline)";
     private const uint WTD_CHOICE_FILE = 1;
     private const uint WTD_CHOICE_CATALOG = 2;
     private const uint WTD_STATEACTION_VERIFY = 1;
@@ -110,9 +118,10 @@ internal static class WinTrust
 
     public static SignatureResult Check(string path)
     {
-        int rc = VerifyEmbedded(path);
+        var (rc, revUnknown) = VerifyEmbedded(path);
         if (rc == 0)
-            return new SignatureResult(SignatureStatus.Valid, SignerOf(path), false, "Embedded Authenticode signature is valid");
+            return new SignatureResult(SignatureStatus.Valid, SignerOf(path), false,
+                "Embedded Authenticode signature is valid" + (revUnknown ? RevocationUnknownNote : ", certificate not revoked"));
 
         if (rc is TRUST_E_NOSIGNATURE or TRUST_E_SUBJECT_FORM_UNKNOWN or TRUST_E_PROVIDER_UNKNOWN)
         {
@@ -148,7 +157,7 @@ internal static class WinTrust
         catch { return null; }
     }
 
-    private static int VerifyEmbedded(string path)
+    private static (int rc, bool revocationUnknown) VerifyEmbedded(string path)
     {
         IntPtr pPath = Marshal.StringToHGlobalUni(path);
         IntPtr pInfo = IntPtr.Zero;
@@ -157,7 +166,7 @@ internal static class WinTrust
             var info = new WINTRUST_FILE_INFO { cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(), pcwszFilePath = pPath };
             pInfo = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
             Marshal.StructureToPtr(info, pInfo, false);
-            return Verify(WTD_CHOICE_FILE, pInfo);
+            return VerifyWithRevocation(WTD_CHOICE_FILE, pInfo);
         }
         finally
         {
@@ -166,17 +175,30 @@ internal static class WinTrust
         }
     }
 
-    private static int Verify(uint choice, IntPtr union)
+    /// <summary>
+    /// Verifies with a whole-chain revocation check against locally cached CRL/OCSP data (no network: this
+    /// runs for every executable). If revocation status is simply unavailable, the signature is re-checked
+    /// without revocation so offline machines don't report every signed file as broken.
+    /// </summary>
+    private static (int rc, bool revocationUnknown) VerifyWithRevocation(uint choice, IntPtr union)
+    {
+        int rc = Verify(choice, union, checkRevocation: true);
+        if (rc is CRYPT_E_NO_REVOCATION_CHECK or CRYPT_E_REVOCATION_OFFLINE or CERT_E_REVOCATION_FAILURE)
+            return (Verify(choice, union, checkRevocation: false), true);
+        return (rc, false);
+    }
+
+    private static int Verify(uint choice, IntPtr union, bool checkRevocation)
     {
         var data = new WINTRUST_DATA
         {
             cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
             dwUIChoice = WTD_UI_NONE,
-            fdwRevocationChecks = WTD_REVOKE_NONE,
+            fdwRevocationChecks = checkRevocation ? WTD_REVOKE_WHOLECHAIN : WTD_REVOKE_NONE,
             dwUnionChoice = choice,
             pUnion = union,
             dwStateAction = WTD_STATEACTION_VERIFY,
-            dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL
+            dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | (checkRevocation ? WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT : 0)
         };
         IntPtr pData = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_DATA>());
         try
@@ -217,12 +239,11 @@ internal static class WinTrust
                     var ci = new CATALOG_INFO { cbStruct = (uint)Marshal.SizeOf<CATALOG_INFO>(), wszCatalogFile = "" };
                     if (!CryptCATCatalogInfoFromContext(hCat, ref ci, 0)) continue;
 
-                    int rc = VerifyCatalogMember(ci.wszCatalogFile, Convert.ToHexString(hash), path, hFile, hash, hAdmin);
-                    return Map(rc, SignerOf(ci.wszCatalogFile), true) with
-                    {
-                        Detail = (rc == 0 ? "Signed via Windows security catalog: " : "Catalog check failed: ")
-                                 + System.IO.Path.GetFileName(ci.wszCatalogFile)
-                    };
+                    var (rc, revUnknown) = VerifyCatalogMember(ci.wszCatalogFile, Convert.ToHexString(hash), path, hFile, hash, hAdmin);
+                    var result = Map(rc, SignerOf(ci.wszCatalogFile), true);
+                    return rc == 0
+                        ? result with { Detail = "Signed via Windows security catalog: " + System.IO.Path.GetFileName(ci.wszCatalogFile) + (revUnknown ? RevocationUnknownNote : "") }
+                        : result with { Detail = result.Detail + " (catalog " + System.IO.Path.GetFileName(ci.wszCatalogFile) + ")" };
                 }
                 finally { CryptCATAdminReleaseCatalogContext(hAdmin, hCat, 0); }
             }
@@ -231,7 +252,7 @@ internal static class WinTrust
         return null;
     }
 
-    private static int VerifyCatalogMember(string catalog, string tag, string path, IntPtr hFile, byte[] hash, IntPtr hAdmin)
+    private static (int rc, bool revocationUnknown) VerifyCatalogMember(string catalog, string tag, string path, IntPtr hFile, byte[] hash, IntPtr hAdmin)
     {
         IntPtr pCat = Marshal.StringToHGlobalUni(catalog);
         IntPtr pTag = Marshal.StringToHGlobalUni(tag);
@@ -252,7 +273,7 @@ internal static class WinTrust
                 hCatAdmin = hAdmin
             };
             Marshal.StructureToPtr(info, pInfo, false);
-            return Verify(WTD_CHOICE_CATALOG, pInfo);
+            return VerifyWithRevocation(WTD_CHOICE_CATALOG, pInfo);
         }
         finally
         {
