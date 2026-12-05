@@ -21,15 +21,7 @@ The variables are the same values HomeFocus and sf-querynator use. Nothing new h
 
 ## Setup (reusing the existing Azure resources)
 
-Run these yourself. Secret values are read from the terminal or piped, so they never end up in shell history or logs.
-
-```powershell
-# Variables (not secret)
-gh variable set AZURE_SIGNING_ENDPOINT  -R mejmo/process-identifier -b "https://eus.codesigning.azure.net/"
-gh variable set AZURE_SIGNING_ACCOUNT   -R mejmo/process-identifier -b "Querynator"
-gh variable set AZURE_SIGNING_PROFILE   -R mejmo/process-identifier -b "SFQuerynator"
-gh variable set AZURE_SIGNING_PUBLISHER -R mejmo/process-identifier -b "DevelMagic s.r.o."
-```
+Secret values are read from the terminal or piped, so they never end up in shell history or logs.
 
 Tenant ID and client ID are the same as in the other repositories. If you don't have them at hand:
 
