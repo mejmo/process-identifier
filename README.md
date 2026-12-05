@@ -20,6 +20,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/screenshots/main.png" alt="Main window: process list with risk, signature and VirusTotal badges, and the selected process's connections" width="900">
+</p>
+
 ## Features
 
 - **Integrity:** Authenticode signature (embedded and Windows catalog), SHA-256 hash, version info, and warning signs such as system names in the wrong folder, look-alike names, Temp/Downloads locations, double extensions, renamed or deleted files.
@@ -37,6 +41,10 @@ dotnet run -c Release
 The app asks for administrator rights. It needs them for traffic measurement, full process paths and firewall rules.
 Open **Settings** to add an OpenAI and a VirusTotal API key. Keys are encrypted with Windows DPAPI under
 `%APPDATA%\WindowsProcessIdentifier` and are never stored in the repository.
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Settings window" width="460">
+</p>
 
 ## Privacy
 
