@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>WindowsProcessIdentifier</AssemblyName>
+    <RootNamespace>ProcessIdentifier</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Windows Process Identifier</Product>
+    <AssemblyTitle>Windows Process Identifier</AssemblyTitle>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);SYSLIB0057;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.*" />
+    <PackageReference Include="System.Management" Version="9.*" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo-128.png" />
+    <None Remove="Assets\logo.png" />
+  </ItemGroup>
+
+</Project>

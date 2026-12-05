@@ -1,0 +1,533 @@
+<Window x:Class="ProcessIdentifier.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Windows Process Identifier" Icon="Assets/app.ico"
+        Height="940" Width="1560" MinWidth="1100" MinHeight="650" WindowStartupLocation="CenterScreen"
+        FontFamily="{StaticResource UiFont}" FontSize="12.5"
+        Background="{StaticResource AppBg}" Foreground="{StaticResource TextBody}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <Window.Resources>
+
+        <!-- Process rows: risk tint first, hover/selection after so they win -->
+        <Style x:Key="ProcRow" TargetType="DataGridRow">
+            <Setter Property="Background" Value="{StaticResource Surface}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBody}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding File.RiskLevel}" Value="High">
+                    <Setter Property="Background" Value="#FFF8F1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding File.RiskLevel}" Value="Critical">
+                    <Setter Property="Background" Value="#FFF1F1" />
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource RowHover}" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{StaticResource AccentSoft}" />
+                    <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="RecvRate" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Setter Property="Foreground" Value="#0E7490" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RecvKBps}" Value="0">
+                    <Setter Property="Foreground" Value="#CBD5E1" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SendRate" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Setter Property="Foreground" Value="#7C3AED" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SendKBps}" Value="0">
+                    <Setter Property="Foreground" Value="#CBD5E1" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CountZeroFaint" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Text, RelativeSource={RelativeSource Self}}" Value="0">
+                    <Setter Property="Foreground" Value="#CBD5E1" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Summary card -->
+        <Style x:Key="StatCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+        <Style x:Key="StatLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="StatValue" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style x:Key="StatIcon" TargetType="Border">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+
+        <ContextMenu x:Key="ProcMenu">
+            <MenuItem Header="Analyze online (VirusTotal + AI)" Click="AnalyzeSelected_Click" />
+            <MenuItem Header="Re-analyze (ignore cache)" Click="Reanalyze_Click" />
+            <Separator />
+            <MenuItem Header="Open file location" Click="OpenLocation_Click" />
+            <MenuItem Header="File properties" Click="Properties_Click" />
+            <MenuItem Header="Search the web" Click="SearchWeb_Click" />
+            <MenuItem Header="Open on VirusTotal" Click="OpenVt_Click" />
+            <Separator />
+            <MenuItem Header="Block in firewall" Click="Block_Click" />
+            <MenuItem Header="Remove firewall block" Click="Unblock_Click" />
+            <Separator />
+            <MenuItem Header="Kill process…" Click="Kill_Click" />
+            <MenuItem Header="Kill all instances of this executable…" Click="KillAll_Click" />
+            <Separator />
+            <MenuItem Header="Copy path" Click="CopyPath_Click" />
+            <MenuItem Header="Copy SHA-256" Click="CopyHash_Click" />
+        </ContextMenu>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- ═════════════ HEADER ═════════════ -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBg}" Padding="20,14">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Image Source="Assets/logo-128.png" Width="44" Height="44" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Windows Process Identifier" FontSize="19" FontWeight="SemiBold" Foreground="White" />
+                        <TextBlock Text="Integrity · Reputation · Network activity" FontSize="11.5" Foreground="#93A4C3" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border CornerRadius="13" Padding="10,4" Background="#1A22C55E" BorderBrush="#4422C55E" BorderThickness="1" Margin="0,0,12,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding NetStatus}" Foreground="#D1FAE5" FontSize="11.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource HeaderButton}" Click="Export_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" Margin="0,0,7,0" />
+                            <TextBlock Text="Export" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HeaderButton}" Click="Settings_Click" Margin="0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" Margin="0,0,7,0" />
+                            <TextBlock Text="Settings" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ═════════════ STATUS BAR ═════════════ -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,5">
+            <DockPanel>
+                <TextBlock Text="{Binding Diagnostics}" DockPanel.Dock="Right" Foreground="{StaticResource TextFaint}" FontSize="11" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE946;" Foreground="{StaticResource TextFaint}" FontSize="11" Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextMuted}" FontSize="11.5" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="16,14,16,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" MinHeight="160" />
+                <RowDefinition Height="10" />
+                <RowDefinition Height="310" MinHeight="140" />
+            </Grid.RowDefinitions>
+
+            <!-- ═════════════ SUMMARY CARDS ═════════════ -->
+            <UniformGrid Grid.Row="0" Rows="1" Margin="0,0,-12,14">
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#E0EAFF">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE7C4;" Foreground="#2563EB" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Processes" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding SumProcesses}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#FEE2E2">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;" Foreground="#DC2626" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="High / critical risk" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding SumRisky}" Foreground="#DC2626" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#FEF3C7">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8D7;" Foreground="#D97706" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Unsigned / untrusted" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding SumUnsigned}" Foreground="#B45309" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#E0F2FE">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE774;" Foreground="#0284C7" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Active connections" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding SumConnections}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#CFFAFE">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" Foreground="#0E7490" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Download / upload" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="{Binding SumDown}" FontSize="19" FontWeight="SemiBold" Foreground="#0E7490" />
+                            <TextBlock Text="  /  " FontSize="19" Foreground="{StaticResource TextFaint}" />
+                            <TextBlock Text="{Binding SumUp}" FontSize="19" FontWeight="SemiBold" Foreground="#7C3AED" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIcon}" Background="#EDE9FE">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D9;" Foreground="#7C3AED" HorizontalAlignment="Center" FontSize="13" />
+                            </Border>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Online checks queued" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding SumQueued}" Foreground="#7C3AED" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- ═════════════ TOOLBAR ═════════════ -->
+            <DockPanel Grid.Row="1" Margin="0,0,0,10">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Button Style="{StaticResource PrimaryButton}" Click="AnalyzeSelected_Click" ToolTip="VirusTotal hash lookup + AI identification for the selected process">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Margin="0,0,7,0" />
+                            <TextBlock Text="Analyze selected" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="AnalyzeSuspicious_Click" ToolTip="Online analysis of every executable with local risk ≥ 20">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xEA18;" Margin="0,0,7,0" Foreground="#D97706" />
+                            <TextBlock Text="Analyze suspicious" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="AnalyzeAll_Click" Margin="0" ToolTip="Online analysis of every running executable (slow with the free VirusTotal key)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE8B3;" Margin="0,0,7,0" />
+                            <TextBlock Text="Analyze all" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal">
+                    <TextBox Style="{StaticResource SearchBox}" Width="300" Margin="0,0,10,0"
+                             Tag="Search name, PID, path, publisher…"
+                             Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=250}" />
+                    <CheckBox Style="{StaticResource Chip}" Content="With network" IsChecked="{Binding OnlyNetwork}" />
+                    <CheckBox Style="{StaticResource Chip}" Content="Hide low risk" IsChecked="{Binding HideLowRisk}" />
+                    <CheckBox Style="{StaticResource Chip}" Content="Auto re-sort" IsChecked="{Binding AutoSort}"
+                              ToolTip="Re-apply the current sort every 5 s. Paused while the mouse is over the list. Otherwise click a column header to re-sort." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- ═════════════ PROCESS LIST ═════════════ -->
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0,0,0,6">
+                <DataGrid x:Name="ProcessGrid" Style="{StaticResource ModernGrid}" ItemsSource="{Binding ProcessesView}"
+                          RowStyle="{StaticResource ProcRow}" Margin="1,1,1,0"
+                          ContextMenu="{StaticResource ProcMenu}"
+                          ScrollViewer.ScrollChanged="ProcessGrid_ScrollChanged"
+                          PreviewMouseDown="ProcessGrid_UserInput" MouseMove="ProcessGrid_UserInput"
+                          SelectionChanged="ProcessGrid_SelectionChanged" MouseDoubleClick="ProcessGrid_MouseDoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="RISK" SortMemberPath="File.RiskScore" Width="104">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Pill}" Tag="{Binding File.RiskLevel}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding File.RiskScore}" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding File.RiskLevel}" Margin="5,0,0,0" FontSize="11.5" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="PROCESS" SortMemberPath="Name" Width="210">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid Width="18" Height="18" Margin="0,0,9,0">
+                                            <TextBlock x:Name="fallback" Style="{StaticResource Glyph}" Text="&#xE7C3;" FontSize="14"
+                                                       Foreground="{StaticResource TextFaint}" HorizontalAlignment="Center" Visibility="Collapsed" />
+                                            <Image Source="{Binding File.Icon}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextMain}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding File.Icon}" Value="{x:Null}">
+                                            <Setter TargetName="fallback" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="72" ElementStyle="{StaticResource NumMuted}" />
+
+                        <DataGridTemplateColumn Header="SIGNATURE" SortMemberPath="File.SignatureText" Width="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Pill}" Tag="{Binding File.SignatureKind}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="{Binding File.SignatureGlyph}" FontSize="10.5" Margin="0,1,5,0" />
+                                            <TextBlock Text="{Binding File.SignatureText}" FontSize="11.5" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Header="PUBLISHER" Binding="{Binding File.Publisher}" Width="170" ElementStyle="{StaticResource Cell}" />
+                        <DataGridTextColumn Header="DESCRIPTION" Binding="{Binding File.Description}" Width="190" ElementStyle="{StaticResource Muted}" />
+                        <DataGridTextColumn Header="CONNS" Binding="{Binding ConnectionCount}" Width="80" ElementStyle="{StaticResource CountZeroFaint}" />
+                        <DataGridTextColumn Header="LISTEN" Binding="{Binding ListenCount}" Width="82" ElementStyle="{StaticResource CountZeroFaint}" />
+                        <DataGridTextColumn Header="↓ kB/s" Binding="{Binding RecvKBps, StringFormat=N1}" Width="88" ElementStyle="{StaticResource RecvRate}" />
+                        <DataGridTextColumn Header="↑ kB/s" Binding="{Binding SendKBps, StringFormat=N1}" Width="88" ElementStyle="{StaticResource SendRate}" />
+                        <DataGridTextColumn Header="↓ TOTAL" Binding="{Binding TotalRecvText}" SortMemberPath="TotalRecv" Width="96" ElementStyle="{StaticResource NumMuted}" />
+                        <DataGridTextColumn Header="↑ TOTAL" Binding="{Binding TotalSentText}" SortMemberPath="TotalSent" Width="96" ElementStyle="{StaticResource NumMuted}" />
+
+                        <DataGridTemplateColumn Header="VIRUSTOTAL" SortMemberPath="File.VtText" Width="116">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Pill}" Tag="{Binding File.VtKind}">
+                                        <TextBlock Text="{Binding File.VtText}" FontSize="11.5" FontWeight="SemiBold" />
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="AI VERDICT" SortMemberPath="File.AiText" Width="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Pill}" Tag="{Binding File.AiKind}">
+                                        <TextBlock Text="{Binding File.AiText}" FontSize="11.5" FontWeight="SemiBold" />
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Header="MEM MB" Binding="{Binding MemoryMB, StringFormat=N1}" Width="90" ElementStyle="{StaticResource NumMuted}" />
+                        <DataGridTextColumn Header="STATUS" Binding="{Binding File.StatusText}" Width="130" ElementStyle="{StaticResource Muted}" />
+                        <DataGridTextColumn Header="PATH" Binding="{Binding ImagePath}" Width="460" ElementStyle="{StaticResource Muted}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+
+            <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" VerticalAlignment="Center" Height="4"
+                          Background="Transparent" Cursor="SizeNS" ShowsPreview="False" />
+
+            <!-- ═════════════ DETAIL PANEL ═════════════ -->
+            <Border Grid.Row="4" Style="{StaticResource Card}">
+                <DockPanel>
+                    <!-- selected process header -->
+                    <Border DockPanel.Dock="Top" Padding="16,12" BorderBrush="{StaticResource LineSoft}" BorderThickness="0,0,0,1"
+                            DataContext="{Binding Selected}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <DockPanel>
+                            <Grid Width="34" Height="34" Margin="0,0,12,0" DockPanel.Dock="Left">
+                                <Border CornerRadius="8" Background="{StaticResource SurfaceAlt}" />
+                                <Image Source="{Binding File.Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Border Style="{StaticResource Pill}" Tag="{Binding File.RiskLevel}" Padding="10,3" Margin="0,0,6,0" CornerRadius="11">
+                                    <TextBlock FontWeight="SemiBold">
+                                        <Run Text="Risk" /> <Run Text="{Binding File.RiskScore, Mode=OneWay}" FontWeight="Bold" /> <Run Text="·" /> <Run Text="{Binding File.RiskLevel, Mode=OneWay}" />
+                                    </TextBlock>
+                                </Border>
+                                <Border Style="{StaticResource Pill}" Tag="{Binding File.SignatureKind}" Padding="10,3" CornerRadius="11">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Glyph}" Text="{Binding File.SignatureGlyph}" FontSize="11" Margin="0,1,6,0" />
+                                        <TextBlock Text="{Binding File.SignatureText}" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextMain}">
+                                    <Run Text="{Binding Name, Mode=OneWay}" /> <Run Text="{Binding Pid, StringFormat='  PID {0}', Mode=OneWay}" FontSize="12" FontWeight="Normal" Foreground="{StaticResource TextFaint}" />
+                                </TextBlock>
+                                <TextBlock Text="{Binding ImagePath}" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TabControl x:Name="DetailTabs" Style="{StaticResource ModernTabs}">
+                        <TabItem>
+                            <TabItem.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE774;" Margin="0,0,7,0" />
+                                    <TextBlock Text="Connections" />
+                                </StackPanel>
+                            </TabItem.Header>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,10,12,8">
+                                    <CheckBox Style="{StaticResource Chip}" Content="Show listening / bound sockets" IsChecked="{Binding ShowListening}" />
+                                    <TextBlock Margin="8,0,0,0" Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" FontSize="11.5"
+                                               Text="Per-connection rates via ETW kernel tracing · hostnames via reverse DNS" />
+                                </StackPanel>
+                                <DataGrid x:Name="ConnGrid" Style="{StaticResource ModernGrid}" ItemsSource="{Binding ConnectionsView}" Margin="1,0,1,4">
+                                    <DataGrid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Copy remote IP" Click="CopyRemoteIp_Click" />
+                                            <MenuItem Header="Copy hostname" Click="CopyHostname_Click" />
+                                            <MenuItem Header="Look up IP owner (ipinfo.io)" Click="LookupIp_Click" />
+                                            <MenuItem Header="Look up IP on VirusTotal" Click="LookupIpVt_Click" />
+                                        </ContextMenu>
+                                    </DataGrid.ContextMenu>
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="PROTO" SortMemberPath="Protocol" Width="70">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Pill}" Tag="na">
+                                                        <TextBlock Text="{Binding Protocol}" FontSize="11" FontWeight="SemiBold" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="LOCAL" Binding="{Binding LocalEndpoint}" Width="200" ElementStyle="{StaticResource Muted}" />
+                                        <DataGridTextColumn Header="REMOTE IP" Binding="{Binding RemoteAddress}" Width="220" ElementStyle="{StaticResource Cell}" />
+                                        <DataGridTextColumn Header="PORT" Binding="{Binding RemotePortText}" SortMemberPath="RemotePort" Width="64" ElementStyle="{StaticResource Num}" />
+                                        <DataGridTextColumn Header="REMOTE HOSTNAME" Binding="{Binding RemoteHost}" Width="300" ElementStyle="{StaticResource Cell}" />
+                                        <DataGridTextColumn Header="STATE" Binding="{Binding State}" Width="120" ElementStyle="{StaticResource Muted}" />
+                                        <DataGridTextColumn Header="↓ kB/s" Binding="{Binding RecvKBps, StringFormat=N1}" Width="80" ElementStyle="{StaticResource RecvRate}" />
+                                        <DataGridTextColumn Header="↑ kB/s" Binding="{Binding SendKBps, StringFormat=N1}" Width="80" ElementStyle="{StaticResource SendRate}" />
+                                        <DataGridTextColumn Header="↓ TOTAL" Binding="{Binding TotalRecvText}" SortMemberPath="TotalRecv" Width="90" ElementStyle="{StaticResource NumMuted}" />
+                                        <DataGridTextColumn Header="↑ TOTAL" Binding="{Binding TotalSentText}" SortMemberPath="TotalSent" Width="*" MinWidth="90" ElementStyle="{StaticResource NumMuted}" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </TabItem>
+
+                        <TabItem>
+                            <TabItem.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D9;" Margin="0,0,7,0" />
+                                    <TextBlock Text="Details &amp; analysis" />
+                                </StackPanel>
+                            </TabItem.Header>
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Margin="12,10,12,6">
+                                    <Button Style="{StaticResource PrimaryButton}" Click="AnalyzeSelected_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Analyze online" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="Reanalyze_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Re-analyze" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OpenLocation_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE838;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Open location" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="Properties_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE946;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Properties" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="SearchWeb_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE774;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Search web" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OpenVt_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xEA18;" Margin="0,0,7,0" />
+                                            <TextBlock Text="VirusTotal page" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="Block_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE72E;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Block in firewall" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="Unblock_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE785;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Unblock" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource DangerButton}" Click="Kill_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" Margin="0,0,7,0" />
+                                            <TextBlock Text="Kill process" />
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                                <Border Margin="12,4,12,12" Background="{StaticResource SurfaceAlt}" CornerRadius="8"
+                                        BorderBrush="{StaticResource LineSoft}" BorderThickness="1">
+                                    <!-- IsUndoEnabled=False: this text is replaced every couple of seconds; with undo on,
+                                         WPF keeps every old version in memory and the app slows down over time. -->
+                                    <TextBox Text="{Binding Details, Mode=OneWay}" IsReadOnly="True" IsUndoEnabled="False" UndoLimit="0"
+                                             FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{StaticResource TextBody}"
+                                             Background="Transparent" BorderThickness="0" Padding="10,8"
+                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
+                                </Border>
+                            </DockPanel>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>
